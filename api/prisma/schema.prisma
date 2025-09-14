@@ -1,0 +1,211 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  customer
+  salon_admin
+  super_admin
+}
+
+enum SalonStatus {
+  pending
+  approved
+  rejected
+}
+
+enum ServiceCategory {
+  hair
+  spa
+  massage
+  grooming
+  other
+}
+
+enum BookingStatus {
+  booked
+  canceled
+  completed
+  no_show
+}
+
+enum AvailabilityType {
+  available
+  block
+}
+
+enum AdminAction {
+  approve
+  reject
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String?  @unique
+  phone     String?  @unique
+  name      String?
+  role      Role     @default(customer)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  ownedSalons Salon[]   @relation("SalonOwner")
+  bookings    Booking[]
+  audits      AdminAudit[]
+
+  @@map("users")
+}
+
+model Salon {
+  id          String      @id @default(uuid())
+  ownerId     String      @map("owner_user_id")
+  name        String
+  description String?
+  phone       String?
+  email       String?
+  addressText String?     @map("address_text")
+  geo         Unsupported("geography(Point,4326)")?
+  status      SalonStatus @default(pending)
+  openHours   Json        @map("open_hours")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  owner               User                 @relation("SalonOwner", fields: [ownerId], references: [id])
+  staff               Staff[]
+  services            Service[]
+  bookings            Booking[]
+  manualAvailability  ManualAvailability[]
+  audits              AdminAudit[]
+
+  @@map("salons")
+}
+
+model Staff {
+  id           String   @id @default(uuid())
+  salonId      String   @map("salon_id")
+  name         String
+  bio          String?
+  specialties  String[]
+  active       Boolean  @default(true)
+
+  // Relations
+  salon               Salon                @relation(fields: [salonId], references: [id])
+  services            ServiceStaff[]
+  bookings            Booking[]
+  manualAvailability  ManualAvailability[]
+
+  @@map("staff")
+}
+
+model Service {
+  id              String          @id @default(uuid())
+  salonId         String          @map("salon_id")
+  name            String
+  category        ServiceCategory
+  durationMinutes Int             @map("duration_minutes")
+  priceCents      Int?            @map("price_cents")
+  capacityPerSlot Int             @default(1) @map("capacity_per_slot")
+  requiresStaff   Boolean         @default(true) @map("requires_staff")
+  active          Boolean         @default(true)
+
+  // Relations
+  salon    Salon          @relation(fields: [salonId], references: [id])
+  staff    ServiceStaff[]
+  bookings Booking[]
+
+  @@map("services")
+}
+
+model ServiceStaff {
+  serviceId String @map("service_id")
+  staffId   String @map("staff_id")
+
+  // Relations
+  service Service @relation(fields: [serviceId], references: [id])
+  staff   Staff   @relation(fields: [staffId], references: [id])
+
+  @@id([serviceId, staffId])
+  @@map("service_staff_map")
+}
+
+model ManualAvailability {
+  id       String           @id @default(uuid())
+  salonId  String           @map("salon_id")
+  staffId  String?          @map("staff_id")
+  startTs  DateTime         @map("start_ts")
+  endTs    DateTime         @map("end_ts")
+  type     AvailabilityType
+  reason   String?
+
+  // Relations
+  salon Salon  @relation(fields: [salonId], references: [id])
+  staff Staff? @relation(fields: [staffId], references: [id])
+
+  @@map("manual_availability")
+}
+
+model Booking {
+  id        String        @id @default(uuid())
+  userId    String        @map("user_id")
+  salonId   String        @map("salon_id")
+  serviceId String        @map("service_id")
+  staffId   String?       @map("staff_id")
+  slotStart DateTime      @map("slot_start")
+  slotEnd   DateTime      @map("slot_end")
+  status    BookingStatus @default(booked)
+  partySize Int           @default(1) @map("party_size")
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  user    User     @relation(fields: [userId], references: [id])
+  salon   Salon    @relation(fields: [salonId], references: [id])
+  service Service  @relation(fields: [serviceId], references: [id])
+  staff   Staff?   @relation(fields: [staffId], references: [id])
+  reviews Review[]
+
+  @@index([salonId, serviceId, staffId, slotStart])
+  @@index([status])
+  @@map("bookings")
+}
+
+model Review {
+  id        String   @id @default(uuid())
+  bookingId String   @map("booking_id")
+  rating    Int      @db.SmallInt
+  comment   String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  booking Booking @relation(fields: [bookingId], references: [id])
+
+  @@map("reviews")
+}
+
+model AdminAudit {
+  id        String      @id @default(uuid())
+  salonId   String      @map("salon_id")
+  action    AdminAction
+  notes     String?
+  byUserId  String      @map("by_user_id")
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  // Relations
+  salon  Salon @relation(fields: [salonId], references: [id])
+  byUser User  @relation(fields: [byUserId], references: [id])
+
+  @@map("admin_audit")
+}
+
+model BookingLock {
+  slotKey   String   @id @map("slot_key")
+  expiresAt DateTime @map("expires_at")
+
+  @@map("booking_locks")
+}
